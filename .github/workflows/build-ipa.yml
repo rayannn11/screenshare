@@ -32,17 +32,22 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tail -n 200
 
-      - name: Comprobar que WebRTC va dentro de la app
+      - name: Crear el .ipa (con WebRTC.framework incluido)
         run: |
-          find build/Build/Products/Release-iphoneos/ScreenShare.app -name 'WebRTC.framework' -maxdepth 4 | tee found.txt
-          test -s found.txt || { echo "ERROR: WebRTC.framework no está incluido"; exit 1; }
-
-      - name: Crear el .ipa
-        run: |
+          set -e
+          APP=build/Build/Products/Release-iphoneos/ScreenShare.app
+          # WebRTC es una librería dinámica: hay que copiarla dentro de la app para que la extensión la encuentre.
+          FW=$(find build/SourcePackages -type d -name WebRTC.framework -path '*ios-arm64*' ! -path '*simulator*' | head -n 1)
+          echo "WebRTC.framework encontrado en: $FW"
+          test -n "$FW" || { echo "ERROR: no se encontró WebRTC.framework"; exit 1; }
+          mkdir -p "$APP/Frameworks"
+          cp -R "$FW" "$APP/Frameworks/"
+          test -f "$APP/Frameworks/WebRTC.framework/WebRTC" || { echo "ERROR: falta el binario de WebRTC"; exit 1; }
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/ScreenShare.app Payload/
+          cp -R "$APP" Payload/
           zip -qr ScreenShare.ipa Payload
           ls -la ScreenShare.ipa
+          unzip -l ScreenShare.ipa | grep -E "WebRTC.framework/(WebRTC|Info.plist)"
 
       - uses: actions/upload-artifact@v4
         with:
