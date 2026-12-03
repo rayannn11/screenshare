@@ -2,8 +2,11 @@ import Foundation
 
 // Este archivo debe estar en LOS DOS targets (la app y la extensión de difusión).
 enum Shared {
-    /// Grupo de datos compartido entre la app y la extensión. Al instalar con Sideloadly/AltStore
-    /// el identificador puede cambiar: AltStore lo deja en la clave ALTAppGroups del Info.plist.
+    /// Servidor por defecto. Se usa si la app no puede pasar su configuración a la extensión.
+    static let defaultServer = "https://screenshare-g5xs.onrender.com"
+
+    /// Grupo de datos compartido entre la app y la extensión. Con instalaciones gratuitas (Sideloadly/AltStore)
+    /// iOS a veces no lo concede; entonces la extensión genera su propio código y lo muestra en una notificación.
     private static let defaultAppGroup = "group.com.screenshare.app"
 
     static var appGroup: String {
@@ -22,12 +25,16 @@ enum Shared {
     static let codeKey = "roomCode"
     static let serverKey = "serverURL"
 
-    /// false si el sistema no concede el grupo de datos (entonces la extensión no podría leer el código).
+    /// false si el sistema no concede el grupo de datos.
     static var groupAvailable: Bool {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
     }
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroup) ?? .standard
+    }
+
+    static func randomCode() -> String {
+        String(format: "%06d", Int.random(in: 0...999_999))
     }
 }

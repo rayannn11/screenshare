@@ -1,5 +1,6 @@
 import SwiftUI
 import ReplayKit
+import UserNotifications
 import CoreImage.CIFilterBuiltins
 
 @main
@@ -10,12 +11,11 @@ struct ScreenShareApp: App {
 }
 
 struct ContentView: View {
-    @State private var server: String = Shared.defaults.string(forKey: Shared.serverKey) ?? "https://TU-SERVIDOR.example.com"
-    @State private var code: String = Shared.defaults.string(forKey: Shared.codeKey) ?? ContentView.newCode()
-
-    static func newCode() -> String {
-        String(format: "%06d", Int.random(in: 0...999_999))
-    }
+    @State private var server: String = {
+        let saved = Shared.defaults.string(forKey: Shared.serverKey) ?? ""
+        return saved.isEmpty ? Shared.defaultServer : saved
+    }()
+    @State private var code: String = Shared.defaults.string(forKey: Shared.codeKey) ?? Shared.randomCode()
 
     private var viewerLink: String {
         server.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/?code=" + code
@@ -26,38 +26,49 @@ struct ContentView: View {
             VStack(spacing: 20) {
                 Text("Compartir pantalla").font(.largeTitle.bold())
 
-                VStack(spacing: 6) {
-                    Text("Código para el espectador").foregroundStyle(.secondary)
-                    Text(code)
-                        .font(.system(size: 48, weight: .bold, design: .monospaced))
-                        .accessibilityLabel("Código \(code.map(String.init).joined(separator: " "))")
-                    Button("Generar otro código") { code = ContentView.newCode() }
-                        .font(.footnote)
-                }
+                if Shared.groupAvailable {
+                    // Modo normal: la app y la extensión comparten el código.
+                    VStack(spacing: 6) {
+                        Text("Código para el espectador").foregroundStyle(.secondary)
+                        Text(code)
+                            .font(.system(size: 48, weight: .bold, design: .monospaced))
+                            .accessibilityLabel("Código \(code.map(String.init).joined(separator: " "))")
+                        Button("Generar otro código") { code = Shared.randomCode() }
+                            .font(.footnote)
+                    }
 
-                if let qr = ContentView.qrImage(for: viewerLink) {
-                    Image(uiImage: qr)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 180, height: 180)
-                        .accessibilityLabel("Código QR para abrir el visor")
-                }
+                    if let qr = ContentView.qrImage(for: viewerLink) {
+                        Image(uiImage: qr)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 180, height: 180)
+                            .accessibilityLabel("Código QR para abrir el visor")
+                    }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Servidor").font(.footnote).foregroundStyle(.secondary)
-                    TextField("https://…", text: $server)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                        .keyboardType(.URL)
-                        .textFieldStyle(.roundedBorder)
-                }
-
-                if !Shared.groupAvailable {
-                    Text("Aviso: iOS no ha concedido el grupo de datos compartido. La emisión no podrá leer el código. Reinstala la app con Sideloadly o AltStore (ver guía).")
-                        .font(.footnote)
-                        .foregroundColor(.red)
-                        .multilineTextAlignment(.center)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Servidor").font(.footnote).foregroundStyle(.secondary)
+                        TextField("https://…", text: $server)
+                            .textInputAutocapitalization(.never)
+                            .disableAutocorrection(true)
+                            .keyboardType(.URL)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                } else {
+                    // Modo sin grupo de datos: la extensión crea el código y lo muestra en una notificación.
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Cómo funciona en esta instalación").font(.headline)
+                        Text("1. Pulsa el icono de abajo y elige «ScreenShare Emision» → «Iniciar emisión».")
+                        Text("2. Te llegará una notificación con un código de 6 cifras.")
+                        Text("3. En el otro dispositivo abre:")
+                        Text(Shared.defaultServer)
+                            .font(.system(.footnote, design: .monospaced))
+                            .textSelection(.enabled)
+                        Text("y escribe ese código.")
+                        Text("Si no ves la notificación, actívalas en Ajustes → Notificaciones → ScreenShare.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 VStack(spacing: 8) {
@@ -74,11 +85,15 @@ struct ContentView: View {
         }
         .onChange(of: code) { _ in save() }
         .onChange(of: server) { _ in save() }
-        .onAppear { save() }
+        .onAppear {
+            save()
+            // La extensión usa el permiso de notificaciones de la app para mostrar el código.
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
     }
 
     private func save() {
-        // La extensión lee estos valores al empezar la emisión.
+        // Si hay grupo de datos, la extensión leerá estos valores al empezar la emisión.
         Shared.defaults.set(code, forKey: Shared.codeKey)
         Shared.defaults.set(server.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Shared.serverKey)
     }
