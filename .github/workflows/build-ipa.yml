@@ -32,6 +32,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tail -n 200
 
+      - name: Comprobar que WebRTC va dentro de la app
+        run: |
+          find build/Build/Products/Release-iphoneos/ScreenShare.app -name 'WebRTC.framework' -maxdepth 4 | tee found.txt
+          test -s found.txt || { echo "ERROR: WebRTC.framework no está incluido"; exit 1; }
+
       - name: Crear el .ipa
         run: |
           mkdir -p Payload

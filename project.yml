@@ -61,6 +61,7 @@ targets:
     dependencies:
       - package: WebRTC
         product: WebRTC
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.screenshare.app.broadcast
