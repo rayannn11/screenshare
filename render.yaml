@@ -1,0 +1,14 @@
+# Despliegue en Render (plan gratuito): https://render.com/deploy?repo=https://github.com/rayannn11/screenshare
+services:
+  - type: web
+    name: screenshare
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: NODE_VERSION
+        value: "20"
