@@ -41,7 +41,7 @@ final class ScreenSender: NSObject {
             self.signaling.onMessage = { [weak self] msg in self?.queue.async { self?.handle(msg) } }
             self.signaling.onClosed = { [weak self] in self?.onFatal?("Se perdió la conexión con el servidor.") }
             self.signaling.connect(baseURL: self.baseURL)
-            self.signaling.send(["type": "join", "role": "sender", "room": self.room])
+            self.signaling.send(["type": "join", "role": "sender", "room": self.room, "device": Shared.deviceID])
         }
     }
 

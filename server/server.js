@@ -15,7 +15,9 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
 };
 const CODE_RE = /^\d{6}$/;
+const DEVICE_RE = /^[0-9a-f-]{36}$/;
 const VIEWER_JOIN_LIMIT = 40; // intentos por IP y minuto (frena adivinar códigos)
+const LOOKUP_LIMIT = 120; // consultas /my-code por IP y minuto
 const WINDOW_MS = 60_000;
 
 function iceServers() {
@@ -39,6 +41,14 @@ function clientIp(req) {
   return req.socket.remoteAddress || 'unknown';
 }
 
+function hit(map, ip, limit) {
+  const now = Date.now();
+  const list = (map.get(ip) || []).filter((t) => now - t < WINDOW_MS);
+  list.push(now);
+  map.set(ip, list);
+  return list.length > limit;
+}
+
 function createServer() {
   const files = new Map();
   for (const f of fs.readdirSync(WEB_DIR)) {
@@ -60,6 +70,32 @@ function createServer() {
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ iceServers: iceServers() }));
     }
+    if (pathname === '/my-code') {
+      // La app del iPhone pregunta aquí por el código de SU emisión activa.
+      // Se identifica con el identificador de dispositivo (UUID), que solo conocen la app y su extensión.
+      const device = (new URL(req.url, 'http://x').searchParams.get('device') || '').toLowerCase();
+      const json = { ...headers, 'Content-Type': 'application/json' };
+      if (!DEVICE_RE.test(device)) {
+        res.writeHead(400, json);
+        return res.end(JSON.stringify({ error: 'bad-device' }));
+      }
+      if (hit(lookups, clientIp(req), LOOKUP_LIMIT)) {
+        res.writeHead(429, json);
+        return res.end(JSON.stringify({ error: 'rate-limited' }));
+      }
+      let code = null;
+      let viewer = false;
+      let newest = -1;
+      for (const [c, r] of rooms) {
+        if (r.device === device && r.createdAt >= newest) {
+          code = c;
+          viewer = !!r.viewer;
+          newest = r.createdAt;
+        }
+      }
+      res.writeHead(200, json);
+      return res.end(JSON.stringify({ code, viewer }));
+    }
     if (pathname === '/health') {
       res.writeHead(200, { ...headers, 'Content-Type': 'text/plain' });
       return res.end('ok');
@@ -76,17 +112,14 @@ function createServer() {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
   const rooms = new Map(); // code -> { sender, viewer }
   const attempts = new Map(); // ip -> [timestamps]
+  const lookups = new Map(); // ip -> [timestamps]
 
   const send = (ws, obj) => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
   };
 
   function rateLimited(ip) {
-    const now = Date.now();
-    const list = (attempts.get(ip) || []).filter((t) => now - t < WINDOW_MS);
-    list.push(now);
-    attempts.set(ip, list);
-    return list.length > VIEWER_JOIN_LIMIT;
+    return hit(attempts, ip, VIEWER_JOIN_LIMIT);
   }
 
   wss.on('connection', (ws, req) => {
@@ -103,7 +136,8 @@ function createServer() {
       }
       if (role === 'sender') {
         if (rooms.has(code)) return send(ws, { type: 'error', reason: 'code-in-use' });
-        rooms.set(code, { sender: ws, viewer: null });
+        const device = typeof m.device === 'string' && DEVICE_RE.test(m.device.toLowerCase()) ? m.device.toLowerCase() : null;
+        rooms.set(code, { sender: ws, viewer: null, device, createdAt: Date.now() });
         joined = { code, role };
         return send(ws, { type: 'joined' });
       }
@@ -174,8 +208,10 @@ function createServer() {
       ws.ping();
     }
     const now = Date.now();
-    for (const [ip, list] of attempts) {
-      if (!list.some((t) => now - t < WINDOW_MS)) attempts.delete(ip);
+    for (const map of [attempts, lookups]) {
+      for (const [ip, list] of map) {
+        if (!list.some((t) => now - t < WINDOW_MS)) map.delete(ip);
+      }
     }
   }, 30_000);
   heartbeat.unref();

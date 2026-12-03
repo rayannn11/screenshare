@@ -1,6 +1,5 @@
 import SwiftUI
 import ReplayKit
-import UserNotifications
 import CoreImage.CIFilterBuiltins
 
 @main
@@ -10,92 +9,124 @@ struct ScreenShareApp: App {
     }
 }
 
-struct ContentView: View {
-    @State private var server: String = {
-        let saved = Shared.defaults.string(forKey: Shared.serverKey) ?? ""
-        return saved.isEmpty ? Shared.defaultServer : saved
-    }()
-    @State private var code: String = Shared.defaults.string(forKey: Shared.codeKey) ?? Shared.randomCode()
+/// Pregunta al servidor cada 2 s qué código tiene la emisión activa de ESTE dispositivo.
+final class CodeMonitor: ObservableObject {
+    @Published var code: String?
+    @Published var viewerConnected = false
+    @Published var serverReachable = true
 
-    private var viewerLink: String {
-        server.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/?code=" + code
+    private var timer: Timer?
+
+    func start() {
+        stop()
+        poll()
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
     }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func poll() {
+        guard var comps = URLComponents(string: Shared.defaultServer + "/my-code") else { return }
+        comps.queryItems = [URLQueryItem(name: "device", value: Shared.deviceID)]
+        guard let url = comps.url else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard error == nil, let data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    self.serverReachable = false
+                    return
+                }
+                self.serverReachable = true
+                self.code = json["code"] as? String
+                self.viewerConnected = (json["viewer"] as? Bool) ?? false
+            }
+        }.resume()
+    }
+}
+
+struct ContentView: View {
+    @StateObject private var monitor = CodeMonitor()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 22) {
                 Text("Compartir pantalla").font(.largeTitle.bold())
 
-                if Shared.groupAvailable {
-                    // Modo normal: la app y la extensión comparten el código.
-                    VStack(spacing: 6) {
-                        Text("Código para el espectador").foregroundStyle(.secondary)
+                if let code = monitor.code {
+                    VStack(spacing: 8) {
+                        Label("Emisión activa", systemImage: "dot.radiowaves.left.and.right")
+                            .foregroundColor(.green)
+                        Text("Código para el espectador")
+                            .foregroundStyle(.secondary)
                         Text(code)
-                            .font(.system(size: 48, weight: .bold, design: .monospaced))
+                            .font(.system(size: 54, weight: .bold, design: .monospaced))
                             .accessibilityLabel("Código \(code.map(String.init).joined(separator: " "))")
-                        Button("Generar otro código") { code = Shared.randomCode() }
+                        if let qr = ContentView.qrImage(for: Shared.defaultServer + "/?code=" + code) {
+                            Image(uiImage: qr)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 170, height: 170)
+                                .accessibilityLabel("Código QR para abrir el visor")
+                        }
+                        Text(monitor.viewerConnected ? "Espectador conectado" : "Esperando a que alguien entre…")
                             .font(.footnote)
-                    }
-
-                    if let qr = ContentView.qrImage(for: viewerLink) {
-                        Image(uiImage: qr)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 180, height: 180)
-                            .accessibilityLabel("Código QR para abrir el visor")
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Servidor").font(.footnote).foregroundStyle(.secondary)
-                        TextField("https://…", text: $server)
-                            .textInputAutocapitalization(.never)
-                            .disableAutocorrection(true)
-                            .keyboardType(.URL)
-                            .textFieldStyle(.roundedBorder)
+                            .foregroundStyle(.secondary)
                     }
                 } else {
-                    // Modo sin grupo de datos: la extensión crea el código y lo muestra en una notificación.
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Cómo funciona en esta instalación").font(.headline)
-                        Text("1. Pulsa el icono de abajo y elige «ScreenShare Emision» → «Iniciar emisión».")
-                        Text("2. Te llegará una notificación con un código de 6 cifras.")
-                        Text("3. En el otro dispositivo abre:")
-                        Text(Shared.defaultServer)
-                            .font(.system(.footnote, design: .monospaced))
-                            .textSelection(.enabled)
-                        Text("y escribe ese código.")
-                        Text("Si no ves la notificación, actívalas en Ajustes → Notificaciones → ScreenShare.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    VStack(spacing: 8) {
+                        Text("Sin emisión activa").font(.headline)
+                        Text("Pulsa el botón azul, elige «ScreenShare Emision» y pulsa «Iniciar emisión». El código aparecerá aquí cuando empiece.")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                VStack(spacing: 8) {
-                    Text("Para empezar, pulsa este icono y elige «Iniciar emisión»:")
-                        .multilineTextAlignment(.center)
-                    BroadcastPicker().frame(width: 72, height: 72)
-                    Text("Para parar, pulsa la barra roja de iOS o vuelve a este icono.")
+                // Botón grande y visible. Encima lleva el selector real de iOS, casi transparente, que es el que recibe el toque.
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16).fill(Color.blue)
+                    Text("Iniciar emisión")
+                        .font(.title2.bold())
+                        .foregroundColor(.white)
+                    BroadcastPicker().opacity(0.02)
+                }
+                .frame(height: 68)
+
+                Text("Para parar: toca la barra roja de arriba de iOS y elige «Detener», o vuelve a pulsar el botón azul.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
+                VStack(spacing: 4) {
+                    Text("El otro dispositivo debe abrir esta dirección:")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Text(Shared.defaultServer)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+
+                if !monitor.serverReachable {
+                    Text("No se puede contactar con el servidor. Si es la primera vez en un rato, puede estar despertando: espera medio minuto.")
+                        .font(.footnote)
+                        .foregroundColor(.orange)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.top, 8)
             }
             .padding(24)
         }
-        .onChange(of: code) { _ in save() }
-        .onChange(of: server) { _ in save() }
-        .onAppear {
-            save()
-            // La extensión usa el permiso de notificaciones de la app para mostrar el código.
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        .onAppear { monitor.start() }
+        .onDisappear { monitor.stop() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { monitor.start() } else { monitor.stop() }
         }
-    }
-
-    private func save() {
-        // Si hay grupo de datos, la extensión leerá estos valores al empezar la emisión.
-        Shared.defaults.set(code, forKey: Shared.codeKey)
-        Shared.defaults.set(server.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Shared.serverKey)
     }
 
     static func qrImage(for text: String) -> UIImage? {
@@ -110,13 +141,20 @@ struct ContentView: View {
     }
 }
 
-/// Botón del sistema que abre el selector de emisión de iOS limitado a nuestra extensión.
+/// Selector del sistema de iOS: su botón interno ocupa todo el espacio para que se pueda tocar en cualquier parte.
+final class FullSizePicker: RPSystemBroadcastPickerView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for view in subviews { view.frame = bounds }
+    }
+}
+
 struct BroadcastPicker: UIViewRepresentable {
-    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
-        let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 72, height: 72))
+    func makeUIView(context: Context) -> FullSizePicker {
+        let picker = FullSizePicker(frame: CGRect(x: 0, y: 0, width: 300, height: 68))
         picker.preferredExtension = Shared.extensionBundleID
         picker.showsMicrophoneButton = false
         return picker
     }
-    func updateUIView(_ uiView: RPSystemBroadcastPickerView, context: Context) {}
+    func updateUIView(_ uiView: FullSizePicker, context: Context) {}
 }

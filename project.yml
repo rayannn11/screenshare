@@ -32,11 +32,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.screenshare.app
         TARGETED_DEVICE_FAMILY: "1,2"
-    entitlements:
-      path: build-config/App.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.screenshare.app
     info:
       path: build-config/App-Info.plist
       properties:
@@ -65,11 +60,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.screenshare.app.broadcast
         TARGETED_DEVICE_FAMILY: "1,2"
-    entitlements:
-      path: build-config/Broadcast.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.screenshare.app
     info:
       path: build-config/Broadcast-Info.plist
       properties:

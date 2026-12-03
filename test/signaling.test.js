@@ -122,6 +122,26 @@ function get(port, path) {
     assert.strictEqual((await late.next()).reason, 'no-room'); ok('la sala desaparece al terminar');
     late.close(); viewer2.close();
 
+    // /my-code: la app del iPhone consulta el código de su emisión
+    const dev = '3f2a9c1e-5b7d-4e8a-9c11-0a1b2c3d4e5f';
+    assert.strictEqual((await get(port, '/my-code?device=nope')).status, 400); ok('/my-code rechaza identificadores no válidos');
+    assert.strictEqual(JSON.parse((await get(port, '/my-code?device=' + dev)).body).code, null); ok('/my-code sin emisión → null');
+    const s2 = client(port); await s2.open();
+    s2.send({ type: 'join', role: 'sender', room: '654321', device: dev });
+    assert.strictEqual((await s2.next()).type, 'joined');
+    let mine = JSON.parse((await get(port, '/my-code?device=' + dev.toUpperCase())).body);
+    assert.deepStrictEqual(mine, { code: '654321', viewer: false }); ok('/my-code devuelve el código de la emisión del dispositivo');
+    const other = JSON.parse((await get(port, '/my-code?device=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).body);
+    assert.strictEqual(other.code, null); ok('otro dispositivo no ve ese código');
+    const v3 = client(port); await v3.open();
+    v3.send({ type: 'join', role: 'viewer', room: '654321' });
+    assert.strictEqual((await v3.next()).type, 'joined');
+    mine = JSON.parse((await get(port, '/my-code?device=' + dev)).body);
+    assert.strictEqual(mine.viewer, true); ok('/my-code indica si hay espectador');
+    s2.close(); v3.close();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.strictEqual(JSON.parse((await get(port, '/my-code?device=' + dev)).body).code, null); ok('/my-code → null al terminar la emisión');
+
     // Límite de intentos
     let limited = false;
     for (let i = 0; i < 45 && !limited; i++) {
