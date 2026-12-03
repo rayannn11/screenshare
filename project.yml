@@ -1,0 +1,80 @@
+# Definición del proyecto de Xcode para XcodeGen.
+# Lo usa la compilación en la nube (GitHub Actions) para crear el proyecto sin necesidad de Mac.
+name: ScreenShare
+
+options:
+  bundleIdPrefix: com.screenshare
+  deploymentTarget:
+    iOS: "15.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 140.0.0
+
+targets:
+  ScreenShare:
+    type: application
+    platform: iOS
+    sources:
+      - ios/App
+      - ios/Shared
+    dependencies:
+      - target: BroadcastExtension
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.screenshare.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+    entitlements:
+      path: build-config/App.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.screenshare.app
+    info:
+      path: build-config/App-Info.plist
+      properties:
+        CFBundleDisplayName: ScreenShare
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+
+  BroadcastExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ios/BroadcastExtension
+      - ios/Shared
+    dependencies:
+      - package: WebRTC
+        product: WebRTC
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.screenshare.app.broadcast
+        TARGETED_DEVICE_FAMILY: "1,2"
+    entitlements:
+      path: build-config/Broadcast.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.screenshare.app
+    info:
+      path: build-config/Broadcast-Info.plist
+      properties:
+        CFBundleDisplayName: ScreenShare Emision
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer

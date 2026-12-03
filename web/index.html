@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Ver pantalla en directo</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="connect">
+    <h1>Ver pantalla en directo</h1>
+    <p>Escribe el código de 6 cifras que aparece en el iPhone o iPad.</p>
+    <form id="form" autocomplete="off">
+      <input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-label="Código de 6 cifras" required>
+      <button type="submit">Conectar</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+
+  <section id="player" hidden>
+    <video id="video" autoplay playsinline muted></video>
+    <div class="bar">
+      <span id="live">En directo</span>
+      <button id="fs" type="button">Pantalla completa</button>
+      <button id="stop" type="button">Salir</button>
+    </div>
+  </section>
+
+  <script src="/viewer.js"></script>
+</body>
+</html>

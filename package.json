@@ -1,0 +1,16 @@
+{
+  "name": "screenshare-edu",
+  "version": "1.0.0",
+  "description": "Retransmisión de pantalla iPhone/iPad a un navegador, en tiempo real (WebRTC)",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/signaling.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
